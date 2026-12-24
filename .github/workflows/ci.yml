@@ -53,7 +53,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.100"
+          toolchain: "1.101"
           components: rustfmt, clippy
 
       - name: Cache cargo registry & build
@@ -165,7 +165,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.100"
+          toolchain: "1.101"
 
       - name: Cache cargo registry & build
         uses: Swatinem/rust-cache@v2
@@ -217,7 +217,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.100"
+          toolchain: "1.101"
           components: clippy
 
       - name: Cache cargo registry & build
@@ -267,7 +267,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.100"
+          toolchain: "1.101"
           components: llvm-tools-preview
 
       - name: Cache cargo registry & build
