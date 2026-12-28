@@ -101,7 +101,7 @@ heapless09 = ["dep:heapless09"]
 
 [dependencies]
 heapless = { version = "0.8", optional = true, default-features = false }
-heapless09 = { package = "heapless", version = "0.9", optional = true, default-features = false }
+heapless09 = { package = "heapless", version = "0.9.4", optional = true, default-features = false }
 
 # ---------------------------------------------------------------------------
 # Size-optimized release profile suitable for embedded firmware.
