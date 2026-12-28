@@ -41,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Rust toolchain (1.97, ${{ inputs.target }})
+      - name: Install Rust toolchain (${{ inputs.target }})
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100"
@@ -155,7 +155,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Rust toolchain (1.97, ${{ inputs.target }})
+      - name: Install Rust toolchain (${{ inputs.target }})
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100"
