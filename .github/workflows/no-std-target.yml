@@ -1,4 +1,4 @@
-name: no-std target
+name: No-std target
 
 # Reusable body behind the one-workflow-per-target files
 # (`no-std-cortex-m0.yml`, `no-std-cortex-m4f.yml`, `no-std-riscv32.yml`).
@@ -35,7 +35,7 @@ jobs:
   # useful profile to the full one -- built for real (codegen and link), which is
   # also what `footprint` then measures.
   build:
-    name: build
+    name: Build
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -149,7 +149,7 @@ jobs:
   # `build` job builds each on its own, and ci.yml's `--all-features` legs
   # build and test them together.
   powerset:
-    name: powerset
+    name: Feature combinations
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

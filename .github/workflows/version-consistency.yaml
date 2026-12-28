@@ -32,7 +32,7 @@ jobs:
   # A checkout plus some shell; see the note in `ci.yml` on why every job here is
   # bounded well below GitHub's 360-minute default.
   check-versions:
-    name: Tag matches every version
+    name: Check versions
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

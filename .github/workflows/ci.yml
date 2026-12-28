@@ -68,7 +68,7 @@ jobs:
         run: cargo clippy --all-features --all-targets -- -D warnings
 
   test:
-    name: Test (${{ matrix.toolchain }})
+    name: Test (Rust ${{ matrix.toolchain }})
     # `lint` is this repo's gate: `cargo clippy --all-features --all-targets`
     # already compiles the library, the tests and the benches, so a build error
     # is red within ~20 s instead of once every matrix leg has paid for its own
@@ -131,7 +131,7 @@ jobs:
   # The jobs above build the committed Cargo.lock. A user resolves the newest
   # versions Cargo.toml allows, or, on an old project, the oldest.
   dependency-range:
-    name: Dependencies (${{ matrix.versions }})
+    name: Test (${{ matrix.versions }} dependencies)
     needs: [lint]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -155,7 +155,7 @@ jobs:
       - run: cargo test --all-features
 
   vectors:
-    name: Vectors
+    name: Test vectors
     needs: [lint]   # gated on the compile-everything lint; see `test`
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -207,7 +207,7 @@ jobs:
         run: cargo test --test vectors_tests --no-default-features --features array,sequence,value64 --verbose -- --nocapture
 
   features:
-    name: Features
+    name: Feature combinations
     needs: [lint]   # gated on the compile-everything lint; see `test`
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -253,6 +253,32 @@ jobs:
         run: |
           cargo hack --feature-powerset --exclude-features alloc,heapless,heapless09 test \
             --test config_tests --test vectors_tests --test id_max_tests
+
+  # The bare-metal targets, behind the same gate as everything else. They used
+  # to live in three thin caller files, which meant they could not be sequenced
+  # at all: `needs:` does not cross workflow files, so thirty jobs started while
+  # lint was still running. One call site with a matrix keeps the shared body in
+  # no-std-target.yml and puts all three behind the gate.
+  #
+  # A job that calls a reusable workflow forwards inputs and nothing else, so it
+  # carries no `timeout-minutes` -- GitHub rejects the key there. The bounds
+  # live on the callee's jobs.
+  no-std:
+    # The label alone: GitHub already prefixes the callee's job with this one's
+    # name, so anything more repeats itself three times over.
+    name: "${{ matrix.target.label }}"
+    needs: [lint]
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - { triple: thumbv6m-none-eabi,   label: Cortex-M0 }
+          - { triple: thumbv7em-none-eabihf, label: Cortex-M4F }
+          - { triple: riscv32imc-unknown-none-elf, label: RISC-V 32 }
+    uses: ./.github/workflows/no-std-target.yml
+    with:
+      target: ${{ matrix.target.triple }}
+      label: ${{ matrix.target.label }}
 
   coverage:
     name: Coverage
@@ -305,29 +331,3 @@ jobs:
           git add coverage.json
           git commit -q -m "chore: update coverage badge ($MSG)"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" badges
-
-  # The bare-metal targets, behind the same gate as everything else. They used
-  # to live in three thin caller files, which meant they could not be sequenced
-  # at all: `needs:` does not cross workflow files, so thirty jobs started while
-  # lint was still running. One call site with a matrix keeps the shared body in
-  # no-std-target.yml and puts all three behind the gate.
-  #
-  # A job that calls a reusable workflow forwards inputs and nothing else, so it
-  # carries no `timeout-minutes` -- GitHub rejects the key there. The bounds
-  # live on the callee's jobs.
-  no-std:
-    # The label alone: GitHub already prefixes the callee's job with this one's
-    # name, so anything more repeats itself three times over.
-    name: ${{ matrix.target.label }}
-    needs: [lint]
-    strategy:
-      fail-fast: false
-      matrix:
-        target:
-          - { triple: thumbv6m-none-eabi,   label: Cortex-M0 }
-          - { triple: thumbv7em-none-eabihf, label: Cortex-M4F }
-          - { triple: riscv32imc-unknown-none-elf, label: RISC-V 32 }
-    uses: ./.github/workflows/no-std-target.yml
-    with:
-      target: ${{ matrix.target.triple }}
-      label: ${{ matrix.target.label }}
