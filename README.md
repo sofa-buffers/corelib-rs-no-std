@@ -82,6 +82,13 @@ to shrink the binary.
 | `heapless09` | — | `sofab::seq::SeqVec` for heapless 0.9's `heapless::Vec<T, N, LenT>` — no wire code, no allocator; needs Rust 1.88 |
 | `alloc` | — | `sofab::seq::SeqVec` for `alloc::vec::Vec<T>` — no wire code; needs a global allocator |
 
+> **`heapless` (0.8) or `heapless09`:** RustSec lists soundness advisories against
+> heapless 0.8, and no 0.8 release fixes them; `heapless09` requires 0.9.4, which
+> does. This crate uses only `heapless::Vec` and `heapless::String`, but the
+> version you pin is also the one the rest of your project gets for every other
+> heapless type. Use `heapless` only when your compiler is older than 1.88 or
+> your project cannot move yet.
+
 ```toml
 # Smallest build: integers only, 32-bit values. The crate is still `sofab`.
 sofa-buffers-corelib-no-std = { version = "0.13", default-features = false }
@@ -128,8 +135,8 @@ container feature only adds one ready-made `SeqVec` impl:
 | Features on | `SeqVec` is implemented for |
 |-------------|-----------------------------|
 | none | nothing built in: implement `SeqVec` for a container of your own |
-| `heapless` | heapless 0.8's `heapless::Vec<T, N>`: the fixed-capacity storage of sofabgen `rust.allow_dynamic: false` (the default) |
-| `heapless09` | heapless 0.9's `heapless::Vec<T, N, LenT>`: the same storage when the crate depends on heapless 0.9 (sofabgen `rust.heapless: "0.9"`) |
+| `heapless` | heapless 0.8's `heapless::Vec<T, N>`: the fixed-capacity storage of sofabgen `rust.allow_dynamic: false` with `rust.heapless: "0.8"` |
+| `heapless09` | heapless 0.9's `heapless::Vec<T, N, LenT>`: the same storage when the crate depends on heapless 0.9 (sofabgen's default) |
 | `alloc` | `alloc::vec::Vec<T>`: the storage of sofabgen `rust.allow_dynamic: true` |
 
 The features combine freely; each one adds its impl and nothing else. A
