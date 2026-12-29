@@ -246,8 +246,10 @@ fn fp64_roundtrip() {
 /// with (or split across) the decoder's value word, and the split differs per
 /// value width — so decode every float one byte per `feed` and check the bits
 /// survive the chunk boundaries, in whichever configuration is being built.
-/// Signalling and negative-zero patterns are included because they are exactly
-/// the ones a shift/mask slip would quietly normalize (CORELIB_PLAN §4.6).
+/// Negative zero and the smallest subnormal are included because they are
+/// exactly the ones a shift/mask slip would quietly normalize. The signalling
+/// NaN goes in to come out as the canonical one the encoder writes
+/// (CORELIB_PLAN §4.6); decoding every other NaN pattern is in `nan_tests`.
 #[cfg(feature = "fixlen")]
 #[test]
 fn float_payload_survives_byte_at_a_time_feed() {
@@ -304,9 +306,15 @@ fn float_payload_survives_byte_at_a_time_feed() {
         last = is.feed(&[b], &mut v);
     }
     assert_eq!(last, Ok(Status::Complete));
-    assert_eq!(v.fp32, f32s.map(f32::to_bits));
+    let mut want32 = f32s.map(f32::to_bits);
+    want32[2] = 0x7FC0_0000;
+    assert_eq!(v.fp32, want32);
     #[cfg(feature = "fp64")]
-    assert_eq!(v.fp64, f64s.map(f64::to_bits));
+    {
+        let mut want64 = f64s.map(f64::to_bits);
+        want64[2] = 0x7FF8_0000_0000_0000;
+        assert_eq!(v.fp64, want64);
+    }
 }
 
 #[cfg(feature = "array")]
