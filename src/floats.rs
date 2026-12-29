@@ -2,12 +2,14 @@
 //! codec, not the codec.
 //!
 //! Nothing here touches the wire. A generated encoder omits a field iff its
-//! value equals its declared default (MESSAGE_SPEC §2), and floats round-trip
-//! bit-for-bit (CORELIB_PLAN §4.6), so "equals" for a float array must mean
-//! *the same IEEE-754 bit patterns*, not IEEE `==`: `[-0.0, 1.5]` is **not**
-//! the default `[0.0, 1.5]`, and a NaN equals only a NaN with the identical
-//! payload. Every generated backend used to compare with an elementwise `==`
-//! and so dropped a `-0.0` element (generator#636).
+//! value equals its declared default (MESSAGE_SPEC §2), and every float but a
+//! NaN round-trips bit-for-bit (CORELIB_PLAN §4.6), so "equals" for a float
+//! array must mean *the same IEEE-754 bit patterns*, not IEEE `==`:
+//! `[-0.0, 1.5]` is **not** the default `[0.0, 1.5]`, and a NaN equals only a
+//! NaN with the identical payload — the comparison looks at the value in
+//! memory, not at the canonical NaN the encoder would write for it. Every
+//! generated backend used to compare with an elementwise `==` and so dropped a
+//! `-0.0` element (generator#636).
 //!
 //! The comparison has the same shape for every schema — only the element width
 //! differs — so it lives here once instead of being emitted into every

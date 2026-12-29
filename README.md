@@ -210,6 +210,19 @@ exercised by `tests/utf8_tests.rs` in both directions (needs the default
 their `encode_outcome` (`invalid_argument`) against
 `write_fixlen(.., FixlenType::Str)`.
 
+## Floats and NaN
+
+Floats keep their exact bits on the wire, `-0.0`, infinities and subnormals
+included. The one exception is NaN, which is one value with one encoding:
+
+- **Encode.** Every NaN, whatever its sign, kind or payload, is written as
+  `0x7FC00000` (`fp32`) or `0x7FF8000000000000` (`fp64`). This holds for scalars
+  and array elements, and for a float payload passed as bytes to
+  `write_fixlen(id, bytes, subtype)`. Bits stored inside a NaN do not survive
+  encoding; carry them in an integer or a `blob`.
+- **Decode.** Every NaN pattern is accepted and reaches `Visitor::fp32` /
+  `Visitor::fp64` as a NaN. Do not rely on its sign or payload.
+
 ## Usage
 
 The codec has four use cases — serialize a message that fits in one buffer,
@@ -732,14 +745,22 @@ are zero and flash equals `.text`:
 
 | Configuration | Cortex-M0 | Cortex-M4F | RISC-V 32 |
 |---------------|----------:|-----------:|----------:|
-| **MIN** — integers only, 32-bit (`default-features = false`) | **612 B** | **624 B** | **798 B** |
-| integers only, 64-bit (`value64`) | 708 B | 744 B | 886 B |
-| `+ sequence` (64-bit) | 996 B | 1 036 B | 1 310 B |
-| `+ array` (64-bit) | 968 B | 1 028 B | 1 216 B |
-| `+ fixlen` (fp32 / str / blob, 64-bit) | 1 053 B | 1 117 B | 1 333 B |
-| all wire types, 32-bit | 1 805 B | 1 781 B | 2 313 B |
-| **MAX** — all wire types, 64-bit (default) | **1 909 B** | **1 927 B** | **2 501 B** |
-| generated-shape visitor (MAX) | 3 923 B | 3 807 B | 4 913 B |
+| **MIN** — integers only, 32-bit (`default-features = false`) | **608 B** | **646 B** | **790 B** |
+| integers only, 64-bit (`value64`) | 858 B | 954 B | 886 B |
+| `+ sequence` (64-bit) | 1 142 B | 1 250 B | 1 304 B |
+| `+ array` (64-bit) | 1 118 B | 1 242 B | 1 212 B |
+| `+ fixlen` (fp32 / str / blob, 64-bit) | 1 065 B | 1 131 B | 1 349 B |
+| all wire types, 32-bit | 1 919 B | 1 867 B | 2 397 B |
+| **MAX** — all wire types, 64-bit (default) | **2 019 B** | **2 005 B** | **2 577 B** |
+| generated-shape visitor (MAX) | 3 959 B | 3 905 B | 5 013 B |
+
+Measured with Rust 1.101. On the two Arm targets that compiler links a second
+copy of its zero-fill helper (154 B on Cortex-M0, 196 B on Cortex-M4F) into the
+three 64-bit rows without `fixlen`; subtract it to compare them with the others.
+
+Writing every NaN [in its one encoding](#floats-and-nan) is part of the float
+rows: about 90 B of the **MAX** row on Cortex-M0, 16 B with `fp32` alone, and
+nothing in a build without `fixlen`.
 
 The `sequence` rows carry the lazy-framing machinery of MESSAGE_SPEC §2 (the
 hold-back run, [above](#sequence-framing-and-the-hold-back-window)): about 140 B
@@ -748,7 +769,7 @@ RAM in the table below. 60 B of that is `commit_pending`, which drops an id from
 the run only once its header has reached the buffer, so a `BufferFull` in the
 middle of one keeps the ids it did not emit.
 
-The codec spans **≈0.6 KiB** (integer-only, 32-bit) to **≈1.9 KiB** (every wire
+The codec spans **≈0.6 KiB** (integer-only, 32-bit) to **≈2.0 KiB** (every wire
 type, 64-bit) of flash on Cortex-M0; disabling `value64` removes ~5–14% of the
 code by halving every varint operation. Neither width links a double-word shift
 helper (`__aeabi_llsl` / `__ashldi3`): the decoder's one variable-count 64-bit
@@ -776,9 +797,11 @@ allocated. Sizes are identical across these 32-bit targets:
 | **MAX** — all wire types, 64-bit (default) | 32 B | 48 B | **80 B** |
 
 The decoder state is held at **32 bytes or less** in every configuration, which
-is a flash figure as much as a RAM one: at or below that size the compiler
-zero-initializes an `IStream` with inline stores, while a larger one links a
-~158-byte `__aeabi_memclr8` helper.
+is a flash figure as much as a RAM one: a larger `IStream` makes the compiler
+link a zero-fill helper (`__aeabi_memclr8`, about 150 B on Cortex-M0) to
+initialize it, while the builds with `fixlen` use inline stores. Whether a
+smaller state without `fixlen` also avoids the helper depends on the compiler;
+see the note below the flash table.
 
 The `sequence` rows are where `OStream` grows from 12 B to 48 B: the
 `LAZY_SEQ_DEPTH`-slot hold-back array

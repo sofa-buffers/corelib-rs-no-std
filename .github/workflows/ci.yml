@@ -249,10 +249,13 @@ jobs:
       # the few constants whose *value* depends on the feature set: a
       # `value64`-off leg lowers it to `2^29 - 1`. Running it only at the default
       # width would leave the narrowed ceiling unpinned.
-      - name: Test every feature combination (config + vector conformance + ID_MAX)
+      #
+      # `nan_tests` is here because the shared vectors cannot carry a NaN, and
+      # the fp32 and fp64 halves of the rule are compiled in separately.
+      - name: Test every feature combination (config + vector conformance + ID_MAX + NaN)
         run: |
           cargo hack --feature-powerset --exclude-features alloc,heapless,heapless09 test \
-            --test config_tests --test vectors_tests --test id_max_tests
+            --test config_tests --test vectors_tests --test id_max_tests --test nan_tests
 
   # The bare-metal targets, behind the same gate as everything else. They used
   # to live in three thin caller files, which meant they could not be sequenced

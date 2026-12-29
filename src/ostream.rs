@@ -561,8 +561,9 @@ impl<'a, F: Flush, H: Handoff<'a>> OStream<'a, F, H> {
         }
     }
 
-    /// Write `data` verbatim. Every caller is a fixlen payload (float bytes,
-    /// string/blob bytes), so the helper is `fixlen`-gated outright rather than
+    /// Write `data` verbatim. Every caller is a fixlen payload (string/blob
+    /// bytes, or float bytes that already went through [`canonical_f32`] /
+    /// `canonical_f64`), so the helper is `fixlen`-gated outright rather than
     /// compiled into a build that has no fixlen and then silenced as dead code.
     #[cfg(feature = "fixlen")]
     fn push_raw(&mut self, data: &[u8]) -> Result<()> {
@@ -681,10 +682,13 @@ impl<'a, F: Flush, H: Handoff<'a>> OStream<'a, F, H> {
     // --- fixed-length writers ----------------------------------------------
 
     /// Write a fixed-length field: header, `(len << 3) | subtype` varint, then
-    /// the raw `data` bytes (already in wire/little-endian order for floats).
+    /// the `data` bytes (already in wire/little-endian order for floats).
     ///
-    /// This is the primitive for the **byte-shaped** subtypes — `fp32`, `fp64`
-    /// and `blob`, whose payload is opaque bytes by definition.
+    /// This is the primitive for the subtypes that can be given as bytes —
+    /// `fp32`, `fp64` and `blob`. A `blob` is opaque and written as it is. A
+    /// float payload of its subtype's width (4 or 8 bytes) is written as
+    /// [`OStream::write_fp32`] / `write_fp64` write it: every NaN becomes the
+    /// canonical one (CORELIB_PLAN §4.6), every other value keeps its bits.
     ///
     /// [`FixlenType::Str`] is **refused** with [`Error::Argument`], before a
     /// single byte reaches the buffer. A `string` payload is UTF-8
@@ -700,12 +704,22 @@ impl<'a, F: Flush, H: Handoff<'a>> OStream<'a, F, H> {
         if matches!(subtype, FixlenType::Str) {
             return Err(Error::Argument);
         }
-        self.write_fixlen_raw(id, data, subtype)
+        match (subtype, data) {
+            (FixlenType::Fp32, &[a, b, c, d]) => {
+                self.write_fp32(id, f32::from_le_bytes([a, b, c, d]))
+            }
+            #[cfg(feature = "fp64")]
+            (FixlenType::Fp64, &[a, b, c, d, e, f, g, h]) => {
+                self.write_fp64(id, f64::from_le_bytes([a, b, c, d, e, f, g, h]))
+            }
+            _ => self.write_fixlen_raw(id, data, subtype),
+        }
     }
 
-    /// The unchecked body of [`Self::write_fixlen`]. Private, so the subtype
-    /// check above is the only way into a `string` field from outside the
-    /// crate — and it does not lead there.
+    /// The unchecked body of [`Self::write_fixlen`]: `data` goes out as it is,
+    /// so a float caller passes canonical bytes. Private, so the subtype check
+    /// above is the only way into a `string` field from outside the crate — and
+    /// it does not lead there.
     #[cfg(feature = "fixlen")]
     fn write_fixlen_raw(&mut self, id: Id, data: &[u8], subtype: FixlenType) -> Result<()> {
         self.write_id_type(id, T_FIXLEN)?;
@@ -714,17 +728,31 @@ impl<'a, F: Flush, H: Handoff<'a>> OStream<'a, F, H> {
     }
 
     /// Write a 32-bit float field.
+    ///
+    /// Every NaN is written as `0x7FC00000` (CORELIB_PLAN §4.6); every other
+    /// value keeps its exact bits.
     #[cfg(feature = "fixlen")]
     #[inline]
     pub fn write_fp32(&mut self, id: Id, value: f32) -> Result<()> {
-        self.write_fixlen_raw(id, &value.to_le_bytes(), FixlenType::Fp32)
+        self.write_fixlen_raw(
+            id,
+            &canonical_f32(value.to_bits()).to_le_bytes(),
+            FixlenType::Fp32,
+        )
     }
 
     /// Write a 64-bit float field.
+    ///
+    /// Every NaN is written as `0x7FF8000000000000` (CORELIB_PLAN §4.6); every other
+    /// value keeps its exact bits.
     #[cfg(feature = "fp64")]
     #[inline]
     pub fn write_fp64(&mut self, id: Id, value: f64) -> Result<()> {
-        self.write_fixlen_raw(id, &value.to_le_bytes(), FixlenType::Fp64)
+        self.write_fixlen_raw(
+            id,
+            &canonical_f64(value.to_bits()).to_le_bytes(),
+            FixlenType::Fp64,
+        )
     }
 
     /// Write a string field (raw UTF-8 bytes, no NUL on the wire).
@@ -783,7 +811,8 @@ impl<'a, F: Flush, H: Handoff<'a>> OStream<'a, F, H> {
         Ok(())
     }
 
-    /// Write an array of 32-bit floats.
+    /// Write an array of 32-bit floats. A NaN element is written as the
+    /// canonical NaN, exactly as in [`OStream::write_fp32`].
     ///
     /// The `fixlen_word` is **always** present — even for a zero-count array —
     /// so an empty `fp32` array stays distinguishable from an empty `fp64` one
@@ -794,12 +823,13 @@ impl<'a, F: Flush, H: Handoff<'a>> OStream<'a, F, H> {
         self.write_array_head(id, T_FIXLENARRAY, data.len())?;
         self.write_varint((4 << 3) | FixlenType::Fp32 as Unsigned)?;
         for &e in data {
-            self.push_raw(&e.to_le_bytes())?;
+            self.push_raw(&canonical_f32(e.to_bits()).to_le_bytes())?;
         }
         Ok(())
     }
 
-    /// Write an array of 64-bit floats.
+    /// Write an array of 64-bit floats. A NaN element is written as the
+    /// canonical NaN, exactly as in `write_fp64`.
     ///
     /// The `fixlen_word` is **always** present — even for a zero-count array —
     /// so an empty `fp64` array stays distinguishable from an empty `fp32` one
@@ -810,7 +840,7 @@ impl<'a, F: Flush, H: Handoff<'a>> OStream<'a, F, H> {
         self.write_array_head(id, T_FIXLENARRAY, data.len())?;
         self.write_varint((8 << 3) | FixlenType::Fp64 as Unsigned)?;
         for &e in data {
-            self.push_raw(&e.to_le_bytes())?;
+            self.push_raw(&canonical_f64(e.to_bits()).to_le_bytes())?;
         }
         Ok(())
     }
@@ -940,6 +970,43 @@ impl<'a, F: Flush, H: Handoff<'a>> OStream<'a, F, H> {
         self.depth -= 1;
         Ok(())
     }
+}
+
+/// The bits an `fp32` goes onto the wire with: every NaN, whatever its sign,
+/// kind or payload, becomes the one canonical NaN (CORELIB_PLAN §4.6, §6.5);
+/// everything else is returned unchanged.
+///
+/// Tested on the bits as an integer. Shifting the sign out leaves a value above
+/// the shifted infinity exactly for a NaN.
+#[cfg(feature = "fixlen")]
+#[inline]
+fn canonical_f32(bits: u32) -> u32 {
+    if bits << 1 > 0xFF00_0000 {
+        0x7FC0_0000
+    } else {
+        bits
+    }
+}
+
+/// [`canonical_f32`] for an `fp64`.
+///
+/// Worked on as two words, which is what a 32-bit target holds. The low word
+/// only matters for being zero or not, so it is folded into the bit the sign
+/// shift frees and the test is one 32-bit compare.
+///
+/// Replacing the words one by one and giving no inline hint are both for size:
+/// an image that writes `fp64` in one place gets the test inlined, one that has
+/// the scalar and the array writer shares a single copy. Selecting between two
+/// `u64`s duplicates it, `#[inline(never)]` costs the one-place image 24 B on
+/// Cortex-M0.
+#[cfg(feature = "fp64")]
+fn canonical_f64(bits: u64) -> u64 {
+    let (mut high, mut low) = ((bits >> 32) as u32, bits as u32);
+    if (high << 1) | u32::from(low != 0) > 0xFFE0_0000 {
+        high = 0x7FF8_0000;
+        low = 0;
+    }
+    (u64::from(high) << 32) | u64::from(low)
 }
 
 /// Unsigned integer element that can be widened to the wire value type.
