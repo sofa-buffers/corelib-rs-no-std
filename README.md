@@ -643,8 +643,9 @@ by the **Coverage** badge above. To exercise the whole feature powerset, use
 [`cargo-hack`](https://github.com/taiki-e/cargo-hack):
 
 ```bash
-cargo hack --feature-powerset --no-dev-deps clippy --lib -- -D warnings
-cargo hack --feature-powerset test --test config_tests
+cargo hack --feature-powerset --no-dev-deps --exclude-features alloc,heapless,heapless09 clippy --lib -- -D warnings
+cargo hack --feature-powerset --exclude-features alloc,heapless,heapless09 test \
+  --test config_tests --test vectors_tests --test id_max_tests --test nan_tests
 ```
 
 All of the above are the exact steps run in CI
@@ -770,8 +771,10 @@ the run only once its header has reached the buffer, so a `BufferFull` in the
 middle of one keeps the ids it did not emit.
 
 The codec spans **≈0.6 KiB** (integer-only, 32-bit) to **≈2.0 KiB** (every wire
-type, 64-bit) of flash on Cortex-M0; disabling `value64` removes ~5–14% of the
-code by halving every varint operation. Neither width links a double-word shift
+type, 64-bit) of flash on Cortex-M0; disabling `value64` removes ~5% (every wire
+type) to ~14% (integers only) of the code by halving every varint operation. The
+integers-only figure leaves out the second zero-fill copy noted above; with it,
+the table shows 29%. Neither width links a double-word shift
 helper (`__aeabi_llsl` / `__ashldi3`): the decoder's one variable-count 64-bit
 shift is composed from 32-bit halves on 32-bit targets. The decoder carries no
 panic paths (all bounds are proven in-bounds), so the whole codec links without
