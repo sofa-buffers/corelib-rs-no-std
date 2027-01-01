@@ -177,7 +177,14 @@ pub trait Visitor {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
-    Idle,
+    /// Between fields. The start state, and for that reason not `0` in a 64-bit
+    /// build without `fixlen`: there every other field of a fresh [`IStream`]
+    /// is zero, and an all-zero image makes the compiler call
+    /// `__aeabi_memclr8` (154 B on Cortex-M0) instead of storing a few words.
+    /// With `fixlen` the initial `fixlen_type` already breaks the zero image,
+    /// and the 32-bit state is small enough to be stored inline; both are
+    /// smaller with `Idle == 0`.
+    Idle = cfg!(all(feature = "value64", not(feature = "fixlen"))) as isize,
     /// Terminal: the bytes consumed so far are malformed. `INVALID` is terminal
     /// (§5.2) — no continuation can make them valid — and most of the conditions
     /// that produce it (a dangling sequence end, an overlong varint, an
@@ -693,20 +700,24 @@ impl IStream {
         };
         let legal_float = width != 0 && length == width;
 
+        #[cfg(feature = "array")]
+        let in_array = self.core.state == State::FixlenArrayLen;
+        #[cfg(not(feature = "array"))]
+        let in_array = false;
+        // A float of any other width is malformed (§4.6), and so is an array
+        // element that is not a fixed-width float at all: §4.8 allows only
+        // those. Both are format violations, never a §7.3 schema-mismatch skip,
+        // so they are rejected here, before the visitor hears about the field
+        // and before any payload byte is consumed or waited for (§5.2).
+        if !legal_float && (in_array || width != 0) {
+            return Err(Error::InvalidMsg);
+        }
+
         // The second header word of a fixlen array (§4.8). It carries the
         // element subtype, so this — not the count word — is where the array is
         // announced to the visitor.
         #[cfg(feature = "array")]
-        if self.core.state == State::FixlenArrayLen {
-            // Format first: an array element must be a fixed-width subtype whose
-            // per-element length matches it. A string/blob subtype, or an fp32
-            // that is not 4 bytes / an fp64 that is not 8, is malformed outright
-            // (§4.8 allows only fixed-width subtypes here) — that is a format
-            // violation, never a §7.3 schema-mismatch skip, so it is rejected
-            // before the visitor hears about the array at all.
-            if !legal_float {
-                return Err(Error::InvalidMsg);
-            }
+        if in_array {
             // The two legal widths are the two float kinds, one to one.
             #[cfg(feature = "fp64")]
             let kind = if width == 4 {
@@ -730,13 +741,6 @@ impl IStream {
                 self.core.state = State::FixlenVal;
             }
             return Ok(());
-        }
-
-        // A `fixlen_word` declaring any other length for fp32 / fp64 is
-        // malformed and must be rejected here, before the header hook fires or
-        // any payload byte is consumed or waited for (§4.6, §5.2).
-        if width != 0 && !legal_float {
-            return Err(Error::InvalidMsg);
         }
 
         // Announce the scalar field at its length word — after the word is read

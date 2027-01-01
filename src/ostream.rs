@@ -661,16 +661,26 @@ impl<'a, F: Flush, H: Handoff<'a>> OStream<'a, F, H> {
 
     // --- scalar writers -----------------------------------------------------
 
+    /// Write the field header and the first varint after it: the value, the
+    /// `fixlen_word` or the element count. Every field but a sequence marker
+    /// starts with this pair, so the writers share one copy of it.
+    ///
+    /// An integers-only build has just the two scalar callers, where a copy of
+    /// its own costs 16 B more than inlining on Arm.
+    #[cfg_attr(not(any(feature = "array", feature = "fixlen")), inline(always))]
+    fn write_head(&mut self, id: Id, wire_type: u8, value: Unsigned) -> Result<()> {
+        self.write_id_type(id, wire_type)?;
+        self.write_varint(value)
+    }
+
     /// Write an unsigned-integer field.
     pub fn write_unsigned(&mut self, id: Id, value: Unsigned) -> Result<()> {
-        self.write_id_type(id, T_VARINT_UNSIGNED)?;
-        self.write_varint(value)
+        self.write_head(id, T_VARINT_UNSIGNED, value)
     }
 
     /// Write a signed-integer field (ZigZag + varint).
     pub fn write_signed(&mut self, id: Id, value: Signed) -> Result<()> {
-        self.write_id_type(id, T_VARINT_SIGNED)?;
-        self.write_varint(zigzag_encode(value))
+        self.write_head(id, T_VARINT_SIGNED, zigzag_encode(value))
     }
 
     /// Write a boolean as an unsigned `0` / `1`.
@@ -722,8 +732,11 @@ impl<'a, F: Flush, H: Handoff<'a>> OStream<'a, F, H> {
     /// it does not lead there.
     #[cfg(feature = "fixlen")]
     fn write_fixlen_raw(&mut self, id: Id, data: &[u8], subtype: FixlenType) -> Result<()> {
-        self.write_id_type(id, T_FIXLEN)?;
-        self.write_varint(((data.len() as Unsigned) << 3) | subtype as Unsigned)?;
+        self.write_head(
+            id,
+            T_FIXLEN,
+            ((data.len() as Unsigned) << 3) | subtype as Unsigned,
+        )?;
         self.push_raw(data)
     }
 
@@ -784,8 +797,7 @@ impl<'a, F: Flush, H: Handoff<'a>> OStream<'a, F, H> {
     /// element-generic writers, so each instantiation carries only its loop.
     #[cfg(feature = "array")]
     fn write_array_head(&mut self, id: Id, wire_type: u8, count: usize) -> Result<()> {
-        self.write_id_type(id, wire_type)?;
-        self.write_varint(count as Unsigned)
+        self.write_head(id, wire_type, count as Unsigned)
     }
 
     /// Write an array of unsigned integers (`u8`/`u16`/`u32`/`u64` elements).

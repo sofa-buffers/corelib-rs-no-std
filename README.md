@@ -747,20 +747,18 @@ are zero and flash equals `.text`:
 | Configuration | Cortex-M0 | Cortex-M4F | RISC-V 32 |
 |---------------|----------:|-----------:|----------:|
 | **MIN** — integers only, 32-bit (`default-features = false`) | **608 B** | **646 B** | **790 B** |
-| integers only, 64-bit (`value64`) | 858 B | 954 B | 886 B |
-| `+ sequence` (64-bit) | 1 142 B | 1 250 B | 1 304 B |
-| `+ array` (64-bit) | 1 118 B | 1 242 B | 1 212 B |
-| `+ fixlen` (fp32 / str / blob, 64-bit) | 1 065 B | 1 131 B | 1 349 B |
-| all wire types, 32-bit | 1 919 B | 1 867 B | 2 397 B |
-| **MAX** — all wire types, 64-bit (default) | **2 019 B** | **2 005 B** | **2 577 B** |
-| generated-shape visitor (MAX) | 3 959 B | 3 905 B | 5 013 B |
+| integers only, 64-bit (`value64`) | 708 B | 766 B | 890 B |
+| `+ sequence` (64-bit) | 1 024 B | 1 054 B | 1 304 B |
+| `+ array` (64-bit) | 948 B | 1 018 B | 1 160 B |
+| `+ fixlen` (fp32 / str / blob, 64-bit) | 1 057 B | 1 107 B | 1 305 B |
+| all wire types, 32-bit | 1 879 B | 1 819 B | 2 297 B |
+| **MAX** — all wire types, 64-bit (default) | **1 999 B** | **1 981 B** | **2 489 B** |
+| generated-shape visitor (MAX) | 3 911 B | 3 849 B | 4 821 B |
 
-Measured with Rust 1.101. On the two Arm targets that compiler links a second
-copy of its zero-fill helper (154 B on Cortex-M0, 196 B on Cortex-M4F) into the
-three 64-bit rows without `fixlen`; subtract it to compare them with the others.
+Measured with Rust 1.101.
 
 Writing every NaN [in its one encoding](#floats-and-nan) is part of the float
-rows: about 90 B of the **MAX** row on Cortex-M0, 16 B with `fp32` alone, and
+rows: about 100 B of the **MAX** row on Cortex-M0, 16 B with `fp32` alone, and
 nothing in a build without `fixlen`.
 
 The `sequence` rows carry the lazy-framing machinery of MESSAGE_SPEC §2 (the
@@ -771,10 +769,9 @@ the run only once its header has reached the buffer, so a `BufferFull` in the
 middle of one keeps the ids it did not emit.
 
 The codec spans **≈0.6 KiB** (integer-only, 32-bit) to **≈2.0 KiB** (every wire
-type, 64-bit) of flash on Cortex-M0; disabling `value64` removes ~5% (every wire
-type) to ~14% (integers only) of the code by halving every varint operation. The
-integers-only figure leaves out the second zero-fill copy noted above; with it,
-the table shows 29%. Neither width links a double-word shift
+type, 64-bit) of flash on Cortex-M0; disabling `value64` removes ~6% (every wire
+type) to ~14% (integers only) of the code by halving every varint operation.
+Neither width links a double-word shift
 helper (`__aeabi_llsl` / `__ashldi3`): the decoder's one variable-count 64-bit
 shift is composed from 32-bit halves on 32-bit targets. The decoder carries no
 panic paths (all bounds are proven in-bounds), so the whole codec links without
@@ -802,9 +799,9 @@ allocated. Sizes are identical across these 32-bit targets:
 The decoder state is held at **32 bytes or less** in every configuration, which
 is a flash figure as much as a RAM one: a larger `IStream` makes the compiler
 link a zero-fill helper (`__aeabi_memclr8`, about 150 B on Cortex-M0) to
-initialize it, while the builds with `fixlen` use inline stores. Whether a
-smaller state without `fixlen` also avoids the helper depends on the compiler;
-see the note below the flash table.
+initialize it instead of using inline stores. So does a 64-bit state whose
+initial image is all zero, whatever its size, which is why the decoder's start
+state is a non-zero value in the 64-bit builds without `fixlen`.
 
 The `sequence` rows are where `OStream` grows from 12 B to 48 B: the
 `LAZY_SEQ_DEPTH`-slot hold-back array
