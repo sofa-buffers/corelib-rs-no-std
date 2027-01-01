@@ -370,6 +370,7 @@ cargo hack --feature-powerset --exclude-features alloc,heapless,heapless09 test 
 ```
 
 The block of the shared vectors about growing arrays is not run: this library never grows one.
+CI also runs the tests on a big-endian machine (s390x, emulated).
 
 ### Footprint profile: what a reduced build cannot consume
 
