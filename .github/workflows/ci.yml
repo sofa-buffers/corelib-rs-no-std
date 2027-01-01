@@ -67,6 +67,23 @@ jobs:
       - name: Clippy (all features, all targets)
         run: cargo clippy --all-features --all-targets -- -D warnings
 
+  # Floats depend on the byte order. All other jobs run on little-endian machines.
+  big-endian:
+    name: Big endian (s390x)
+    needs: [lint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.101"
+      - name: Cache cargo registry & build
+        uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@cross
+      - run: cross test --locked --all-features --target s390x-unknown-linux-gnu
+
   test:
     name: Test (Rust ${{ matrix.toolchain }})
     # `lint` is this repo's gate: `cargo clippy --all-features --all-targets`
